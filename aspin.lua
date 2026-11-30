@@ -1,59 +1,38 @@
--- 持续抽奖按钮脚本
--- 放置在 StarterPlayerScripts 或 StarterGui 中的 LocalScript
+-- 持续抽奖 WindUI 版
+-- 使用滑动开关控制自动抽奖
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
 
--- ========== 配置区 ==========
-local INTERVAL = 0.5 -- 抽奖间隔（秒）
-local BUTTON_SIZE = UDim2.new(0, 60, 0, 60) -- 按钮大小（小一些）
-local BUTTON_POSITION = UDim2.new(1, -80, 1, -80) -- 右下角位置
--- ============================
+-- ==========================================
+-- 内置一份轻量级 WindUI 库 (防止执行器没自带)
+-- ==========================================
+local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"))()
 
--- 创建 ScreenGui
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "AutoRollGui"
-screenGui.ResetOnSpawn = false
-screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenGui.Parent = playerGui
+-- 创建窗口
+local Window = WindUI:CreateWindow({
+    Title = "小游戏辅助",
+    Icon = "rbxassetid://10734948341", -- 随便找了个图标
+    Author = "Auto Roll",
+    Folder = "AutoRollScript",
+    Size = UDim2.fromOffset(500, 300),
+    Transparent = true,
+    Theme = "Dark",
+    SideBarWidth = 180,
+    HasOutline = true,
+})
 
--- 创建按钮
-local button = Instance.new("TextButton")
-button.Name = "AutoRollButton"
-button.Size = BUTTON_SIZE
-button.Position = BUTTON_POSITION
-button.AnchorPoint = Vector2.new(1, 1) -- 以右下角为锚点
-button.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
-button.BackgroundTransparency = 0.2
-button.BorderSizePixel = 0
-button.Text = "抽奖"
-button.TextColor3 = Color3.fromRGB(255, 255, 255)
-button.TextScaled = true
-button.Font = Enum.Font.GothamBold
-button.AutoButtonColor = true
-button.Parent = screenGui
+-- 创建标签页
+local Tab = Window:Tab({ Title = "自动抽奖", Icon = "rbxassetid://10734968037" })
 
--- 圆角
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0.5, 0) -- 圆形
-corner.Parent = button
-
--- 边框（可选，用于美观）
-local stroke = Instance.new("UIStroke")
-stroke.Color = Color3.fromRGB(100, 200, 100)
-stroke.Thickness = 2
-stroke.Parent = button
-
--- ========== 状态变量 ==========
+-- ==========================================
+-- 核心逻辑
+-- ==========================================
 local isRunning = false
-local runToken = 0 -- 用于取消旧循环
-local currentThread = nil
+local runToken = 0
 
--- ========== 抽奖函数 ==========
 local function doRoll()
     local args = {
         50,
@@ -61,7 +40,7 @@ local function doRoll()
         [5] = "normal"
     }
     
-    -- 安全调用，防止报错中断循环
+    -- 安全调用，防止报错中断
     local success, err = pcall(function()
         ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Roll"):InvokeServer(unpack(args))
     end)
@@ -71,54 +50,46 @@ local function doRoll()
     end
 end
 
--- ========== 更新按钮外观 ==========
-local function updateButtonAppearance()
-    if isRunning then
-        button.Text = "停止"
-        button.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
-        stroke.Color = Color3.fromRGB(255, 100, 100)
-    else
-        button.Text = "抽奖"
-        button.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
-        stroke.Color = Color3.fromRGB(100, 200, 100)
-    end
-end
-
--- ========== 启动循环 ==========
+-- 开启循环
 local function startLoop()
     if isRunning then return end
     isRunning = true
-    updateButtonAppearance()
-    
     runToken = runToken + 1
     local myToken = runToken
     
-    currentThread = task.spawn(function()
+    task.spawn(function()
         while isRunning and runToken == myToken do
             doRoll()
-            task.wait(INTERVAL)
+            task.wait(0.5) -- 0.5秒间隔
         end
     end)
+    print("[自动抽奖] 已开始")
 end
 
--- ========== 停止循环 ==========
+-- 停止循环
 local function stopLoop()
     if not isRunning then return end
     isRunning = false
-    runToken = runToken + 1 -- 使旧循环失效
-    updateButtonAppearance()
+    runToken = runToken + 1
+    print("[自动抽奖] 已停止")
 end
 
--- ========== 按钮点击事件 ==========
-button.MouseButton1Click:Connect(function()
-    if isRunning then
-        stopLoop()
-    else
-        startLoop()
+-- ==========================================
+-- 添加滑动开关 (Toggle)
+-- ==========================================
+Tab:Toggle({
+    Title = "自动抽奖",
+    Desc = "开启后每 0.5 秒自动抽一次",
+    Icon = "rbxassetid://10734968037",
+    Type = "Toggle",
+    Default = false,
+    Callback = function(state)
+        if state then
+            startLoop()
+        else
+            stopLoop()
+        end
     end
-end)
+})
 
--- 可选：触摸设备支持（TextButton 默认支持触摸点击）
--- 按钮在移动端同样可以点击
-
-print("[自动抽奖] 脚本已加载，按钮位于右下角。")
+print("[自动抽奖] WindUI 脚本已加载，请在界面中拨动开关。")
