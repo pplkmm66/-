@@ -1,5 +1,5 @@
 -- ==========================================
--- WindUI 双卡池自动抽奖控制面板
+-- WindUI 双卡池抽奖 + 自动兑换码面板
 -- ==========================================
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -22,7 +22,7 @@ local Window = WindUI:CreateWindow({
     Title = "抽奖辅助",
     Author = "Auto Roll",
     Folder = "AutoRollConfig", 
-    Size = UDim2.fromOffset(450, 300), -- 稍微加高一点容纳两个开关
+    Size = UDim2.fromOffset(450, 320), 
     Theme = "Dark",
     SideBarWidth = 140,
 })
@@ -34,7 +34,7 @@ local MainTab = Window:Tab({
 })
 
 -- ==========================================
--- 核心抽奖逻辑 (支持多线程独立运行)
+-- 抽奖核心逻辑
 -- ==========================================
 local runningStates = {
     Pool1 = false,
@@ -45,20 +45,9 @@ local threads = {
     Pool2 = nil
 }
 
--- 参数配置
-local argsPool1 = {
-    50,
-    "cloverrivals",
-    [5] = "normal"
-}
+local argsPool1 = { 50, "cloverrivals", [5] = "normal" }
+local argsPool2 = { 50, [5] = "normal", [4] = "tempest" }
 
-local argsPool2 = {
-    50,
-    [5] = "normal",
-    [4] = "tempest"
-}
-
--- 通用循环函数
 local function startLoop(poolName, args)
     if runningStates[poolName] then return end
     runningStates[poolName] = true
@@ -68,7 +57,7 @@ local function startLoop(poolName, args)
             pcall(function()
                 ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Roll"):InvokeServer(unpack(args))
             end)
-            task.wait(0.5) -- 0.5秒间隔
+            task.wait(0.5)
         end
     end)
     print("[自动抽奖] " .. poolName .. " 已开启")
@@ -77,7 +66,6 @@ end
 local function stopLoop(poolName)
     if not runningStates[poolName] then return end
     runningStates[poolName] = false
-    
     if threads[poolName] then
         task.cancel(threads[poolName])
         threads[poolName] = nil
@@ -85,36 +73,83 @@ local function stopLoop(poolName)
     print("[自动抽奖] " .. poolName .. " 已关闭")
 end
 
--- ==========================================
--- 添加两个滑动开关到 WindUI
--- ==========================================
-
--- 卡池 1 开关
+-- 添加两个滑动开关
 MainTab:Toggle({
     Title = "卡池 1 持续抽奖",
     Desc = "开启后每 0.5 秒自动抽 cloverrivals",
     Icon = "rbxassetid://10734968037",
     Default = false,
     Callback = function(state)
-        if state then
-            startLoop("Pool1", argsPool1)
-        else
-            stopLoop("Pool1")
-        end
+        if state then startLoop("Pool1", argsPool1) else stopLoop("Pool1") end
     end
 })
 
--- 卡池 2 开关
 MainTab:Toggle({
     Title = "卡池 2 持续抽奖",
     Desc = "开启后每 0.5 秒自动抽 tempest",
     Icon = "rbxassetid://10734968037",
     Default = false,
     Callback = function(state)
-        if state then
-            startLoop("Pool2", argsPool2)
-        else
-            stopLoop("Pool2")
+        if state then startLoop("Pool2", argsPool2) else stopLoop("Pool2") end
+    end
+})
+
+-- ==========================================
+-- 自动兑换码功能
+-- ==========================================
+local isRedeeming = false
+
+MainTab:Button({
+    Title = "一键兑换所有兑换码",
+    Desc = "自动按顺序兑换内置的 9 个兑换码，间隔 0.5 秒",
+    Icon = "rbxassetid://10734968037",
+    Callback = function()
+        if isRedeeming then
+            -- 如果正在兑换，提示用户稍等
+            WindUI:Notify({
+                Title = "提示",
+                Content = "正在兑换中，请稍等...",
+                Duration = 3
+            })
+            return
         end
+        
+        isRedeeming = true
+        
+        task.spawn(function()
+            -- 兑换码列表 (已清理多余空格)
+            local codes = {
+                "QOLUPDATE", 
+                "THANKS1K", 
+                "SORRY4BUGS", 
+                "RELEASE", 
+                "THANK YOU", 
+                "PIXELLEGENDS", 
+                "UPDATE2", 
+                "UPDATE3!", 
+                "THANKYOU1"
+            }
+            
+            for _, code in ipairs(codes) do
+                -- 发送兑换请求
+                pcall(function()
+                    ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Code"):InvokeServer(code)
+                end)
+                print("[兑换码] 尝试兑换: " .. code)
+                
+                -- 间隔 0.5 秒
+                task.wait(0.5)
+            end
+            
+            isRedeeming = false
+            
+            -- 兑换完成后发送通知
+            WindUI:Notify({
+                Title = "兑换完成",
+                Content = "已尝试提交所有 9 个兑换码！",
+                Duration = 5
+            })
+            print("[兑换码] 全部兑换执行完毕")
+        end)
     end
 })
