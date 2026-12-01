@@ -1,5 +1,5 @@
 -- ==========================================
--- WindUI 全功能面板 (带配置记忆 + 自动恢复状态)
+-- WindUI 全功能面板 (暴力突袭 + 配置记忆 + 自动最小化)
 -- ==========================================
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
@@ -79,7 +79,7 @@ local function runRedeem()
     threads.Redeem = task.spawn(function()
         local codes = { "QOLUPDATE", "THANKS1K", "SORRY4BUGS", "RELEASE", "THANK YOU", "PIXELLEGENDS", "UPDATE2", "UPDATE3!", "THANKYOU1" }
         for _, code in ipairs(codes) do
-            if not runningStates.Redeem then break end -- 允许中途停止
+            if not runningStates.Redeem then break end
             pcall(function()
                 ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Code"):InvokeServer(code)
             end)
@@ -87,9 +87,6 @@ local function runRedeem()
         end
         runningStates.Redeem = false
         WindUI:Notify({ Title = "兑换完成", Content = "已尝试提交所有兑换码！", Duration = 5 })
-        
-        -- 如果界面还在，把这个按钮自动关掉
-        pcall(function() Window:SelectTab(1) end) 
     end)
 end
 
@@ -102,7 +99,7 @@ local function stopRedeem()
 end
 
 -- ==========================================
--- 自动突袭逻辑
+-- 自动突袭逻辑 (暴力循环版)
 -- ==========================================
 local function startRaidLoop()
     if runningStates.Raid then return end
@@ -110,52 +107,22 @@ local function startRaidLoop()
     
     threads.Raid = task.spawn(function()
         while runningStates.Raid do
-            -- 1. 创建房间 & 2. 开始对局
+            -- 1. 创建房间
             pcall(function()
                 ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Raid"):InvokeServer("create", 1, "raid_gun")
             end)
-            task.wait(0.1)
+            task.wait(0.1) -- 间隔 0.1 秒
+            
+            -- 2. 开始对局
             pcall(function()
                 ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Raid"):InvokeServer("start")
             end)
             
-            task.wait(0.5)
-            
-            -- 3. 检测并返回
-            local checkStartTime = tick()
-            local foundBackButton = false
-            
-            while tick() - checkStartTime < 10 do
-                if not runningStates.Raid then break end
-                
-                local successUI, result = pcall(function()
-                    local gui = player:FindFirstChild("PlayerGui")
-                    if gui then
-                        local hud = gui:FindFirstChild("RollBrawl")
-                        if hud and hud:FindFirstChild("HUD") then
-                            local raidResult = hud.HUD:FindFirstChild("RaidResult")
-                            if raidResult and raidResult:FindFirstChild("panel") then
-                                local body = raidResult.panel:FindFirstChild("Body")
-                                if body then return body:FindFirstChild("RaidBack") end
-                            end
-                        end
-                    end
-                    return nil
-                end)
-                
-                if successUI and result and result:IsA("GuiButton") then
-                    pcall(function()
-                        ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Raid"):InvokeServer("back")
-                    end)
-                    foundBackButton = true
-                    task.wait(1)
-                    break 
-                end
-                task.wait(0.2)
-            end
-            task.wait(0.5)
+            -- 3. 等待 0.4 秒后进入下一次循环
+            task.wait(0.4)
         end
     end)
+    print("[自动突袭] 已启动暴力循环模式")
 end
 
 local function stopRaidLoop()
@@ -165,13 +132,12 @@ local function stopRaidLoop()
         task.cancel(threads.Raid)
         threads.Raid = nil
     end
+    print("[自动突袭] 已停止")
 end
 
 -- ==========================================
 -- 创建 UI 开关
 -- ==========================================
-
--- 1. 卡池 1
 MainTab:Toggle({
     Title = "卡池 1 持续抽奖",
     Desc = "开启后每 0.5 秒自动抽 cloverrivals",
@@ -182,7 +148,6 @@ MainTab:Toggle({
     end
 })
 
--- 2. 卡池 2
 MainTab:Toggle({
     Title = "卡池 2 持续抽奖",
     Desc = "开启后每 0.5 秒自动抽 tempest",
@@ -193,10 +158,9 @@ MainTab:Toggle({
     end
 })
 
--- 3. 自动突袭
 MainTab:Toggle({
     Title = "自动快速单人突袭",
-    Desc = "自动建房、开始、检测结算并返回",
+    Desc = "建房(0.1s)->开始->等0.4s->循环",
     Icon = "rbxassetid://10734968037",
     Default = false,
     Callback = function(state)
@@ -204,33 +168,32 @@ MainTab:Toggle({
     end
 })
 
--- 4. 兑换码按钮 (改为 Toggle 类型以支持状态保存)
 MainTab:Toggle({
     Title = "一键兑换所有兑换码",
     Desc = "开启后开始兑换，完成后自动关闭",
     Icon = "rbxassetid://10734968037",
     Default = false,
     Callback = function(state)
-        if state then 
-            runRedeem() 
-        else 
-            stopRedeem() 
-        end
+        if state then runRedeem() else stopRedeem() end
     end
 })
 
 -- ==========================================
--- 配置文件加载与保存机制
+-- 配置文件加载与保存
 -- ==========================================
--- 如果有上次保存的配置，自动加载并触发 Callback
+-- 加载配置 (恢复上次的开关状态)
 pcall(function()
     Window:LoadConfig("AutoSave_Config")
 end)
 
--- 监听窗口内元素的改变（拨动开关），自动保存配置
-Window:OnInternalRender(function()
-    -- 这里的防抖设置是为了避免频繁读写
-end)
-
--- 每次拨动开关时静默保存，不弹出保存提示
+-- 自动保存配置
 Window:SaveConfig("AutoSave_Config", true)
+
+-- ==========================================
+-- 注入后自动最小化 UI
+-- ==========================================
+task.delay(1, function()
+    pcall(function()
+        Window:Minimize() -- 调用 WindUI 自带的最小化方法
+    end)
+end)
