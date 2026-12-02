@@ -77,13 +77,13 @@ local function runRedeem()
     runningStates.Redeem = true
     
     threads.Redeem = task.spawn(function()
-        local codes = { "QOLUPDATE", "THANKS1K", "SORRY4BUGS", "JUSTICEFORCRYUX!", "THANK YOU", "THANKYOUCCU!", "UPDATE2", "UPDATE3!", "THANKYOUCCU!" }
+        local codes = { "JUSTICEFORCRYUX!", "THANKYOUCCU!" }
         for _, code in ipairs(codes) do
             if not runningStates.Redeem then break end
             pcall(function()
                 ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Code"):InvokeServer(code)
             end)
-            task.wait(0.5)
+            task.wait(1.2)
         end
         runningStates.Redeem = false
         WindUI:Notify({ Title = "兑换完成", Content = "已尝试提交所有兑换码！", Duration = 5 })
