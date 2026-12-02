@@ -83,7 +83,7 @@ local function runRedeem()
             pcall(function()
                 ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Code"):InvokeServer(code)
             end)
-            task.wait(1.2)
+            task.wait(4)
         end
         runningStates.Redeem = false
         WindUI:Notify({ Title = "兑换完成", Content = "已尝试提交所有兑换码！", Duration = 5 })
