@@ -74,7 +74,7 @@ local function runRedeem()
     if runningStates.Redeem then return end
     runningStates.Redeem = true
     threads.Redeem = task.spawn(function()
-        local codes = { "JUSTICEFORCRYUX!", "THANKYOUCCU!", "Sorryreset" }
+        local codes = { "JUSTICEFORCRYUX!", "THANKYOUCCU!", "Sorryreset", "20KCCU" }
         for _, code in ipairs(codes) do
             if not runningStates.Redeem then break end
             pcall(function()
