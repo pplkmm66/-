@@ -1,5 +1,6 @@
 -- ==========================================
 -- WindUI 全功能面板 (抽奖 + 突袭 + 兑换 + 拍卖录制/循环 + 配置记忆)
+-- 【修复版】解决注入后面板空白的问题
 -- ==========================================
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
@@ -24,8 +25,8 @@ end
 local Window = WindUI:CreateWindow({
     Title = "Brawl 辅助",
     Author = "Auto Script",
-    Folder = "BrawlAutoConfig", 
-    Size = UDim2.fromOffset(480, 380), 
+    Folder = "BrawlAutoConfig",
+    Size = UDim2.fromOffset(480, 380),
     Theme = "Dark",
     SideBarWidth = 140,
 })
@@ -157,16 +158,23 @@ local function addRecordedItem(id, itemTable, bidTable)
     end
     table.insert(recordedItems, {
         id = id,
-        label = id .. " (" .. tostring(itemTable.k or "") .. ")",
+        -- 【修复】id 可能为 nil，直接拼接会报错，改用 tostring
+        label = tostring(id) .. " (" .. tostring(itemTable.k or "") .. ")",
         itemData = itemTable,
         bidData = bidTable
     })
 end
 
--- 拦截 Auction 的 InvokeServer
-local auctionRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Auction")
+-- 【修复】拦截 Auction 的 InvokeServer
+-- 原来用 ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Auction")，
+-- 不传超时参数会无限 yield；而所有 UI 元素都创建在这行之后，
+-- 一旦 Remote 不存在，整个脚本卡死 => 窗口弹出来但是空白。
+-- 现在改成 FindFirstChild 非阻塞查找，找不到只禁用录制功能，不影响 UI。
 local originalInvoke = nil
-if auctionRemote:IsA("RemoteFunction") then
+local Remotes = ReplicatedStorage:FindFirstChild("Remotes")
+local auctionRemote = Remotes and Remotes:FindFirstChild("Auction")
+
+if auctionRemote and auctionRemote:IsA("RemoteFunction") then
     originalInvoke = auctionRemote.InvokeServer
     auctionRemote.InvokeServer = function(self, action, itemData, bidData, ...)
         if hookEnabled and action == "list" then
@@ -176,6 +184,8 @@ if auctionRemote:IsA("RemoteFunction") then
         end
         return originalInvoke(self, action, itemData, bidData, ...)
     end
+else
+    warn("[Brawl辅助] 未找到 Remotes.Auction，录制/循环功能不可用，但面板 UI 已正常显示。")
 end
 
 -- 更新录制列表显示
@@ -187,10 +197,14 @@ local function refreshRecordedListUI()
     if #displayList == 0 then
         displayList = { "暂无录制物品" }
     end
-    -- 这里通过建立新的 Dropdown 或重新渲染来更新， WindUI 的 Dropdown 支持 :SetValues
+    -- WindUI Dropdown 实际用 :Refresh(list) 更新；两种写法都试，pcall 保护
     pcall(function()
-        if AuctionUI.Dropdown and AuctionUI.Dropdown.SetValues then
-            AuctionUI.Dropdown:SetValues(displayList)
+        if AuctionUI.Dropdown then
+            if AuctionUI.Dropdown.Refresh then
+                AuctionUI.Dropdown:Refresh(displayList)
+            elseif AuctionUI.Dropdown.SetValues then
+                AuctionUI.Dropdown:SetValues(displayList)
+            end
         end
     end)
 end
@@ -332,7 +346,7 @@ local function loadConfig(isStartup)
     if isfile(ConfigFile) then
         local success, content = pcall(readfile, ConfigFile)
         if success and content then
-            local successDecode, data = pcall(HttpService.JSONDecode, HttpService, content)
+            local successDecode, data = pcall(HttpService:JSONDecode, HttpService, content)
             if successDecode and data then
                 if autoRunToggle and data.AutoRun ~= nil then
                     autoRunToggle:Set(data.AutoRun, true)
@@ -392,11 +406,27 @@ ConfigTab:Button({
 -- ==========================================
 task.spawn(function()
     task.wait(1)
-    loadConfig(true) 
+    loadConfig(true)
 end)
 
-task.delay(1.5, function()
-    pcall(function()
-        Window:Minimize()
-    end)
+-- 【诊断】启动时打印 Remotes 下的子节点，方便确认 Remote 真实名称
+task.spawn(function()
+    task.wait(0.5)
+    local r = ReplicatedStorage:FindFirstChild("Remotes")
+    if r then
+        local names = {}
+        for _, child in ipairs(r:GetChildren()) do
+            table.insert(names, child.Name .. "[" .. child.ClassName .. "]")
+        end
+        print("[Brawl辅助] Remotes 子节点: " .. table.concat(names, ", "))
+    else
+        warn("[Brawl辅助] ReplicatedStorage 下没有 Remotes，抽奖/兑换/突袭功能会找不到 Remote。")
+    end
 end)
+
+-- 【修复】默认不再自动最小化窗口。
+-- 之前这行会在注入 1.5 秒后把窗口收起，看起来就像"面板空了"。
+-- 如果你确实想要自动最小化，取消下面 3 行的注释即可。
+-- task.delay(1.5, function()
+--     pcall(function() Window:Minimize() end)
+-- end)
