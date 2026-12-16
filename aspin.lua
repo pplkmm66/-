@@ -39,7 +39,9 @@ local ConfigTab = Window:Tab({ Title = "配置管理", Icon = "rbxassetid://1073
 -- ==========================================
 local runningStates = { Pool1 = false, Pool2 = false, Raid = false, Redeem = false }
 local threads = { Pool1 = nil, Pool2 = nil, Raid = nil, Redeem = nil }
-local argsPool1 = { 50, "cloverrivals", [5] = "normal" }
+
+-- 卡池1 已更换为 queenshounds
+local argsPool1 = { 50, "queenshounds", [5] = "normal" }
 local argsPool2 = { 50, [5] = "normal", [4] = "tempest" }
 
 -- UI 元素全局变量 (用于保存状态和读取状态)
@@ -74,17 +76,16 @@ local function runRedeem()
     if runningStates.Redeem then return end
     runningStates.Redeem = true
     threads.Redeem = task.spawn(function()
-        local codes = { "40KCCU", "30KCCU", "20KCCU", "Sorryreset" }
+        local codes = { "QOLUPDATE", "THANKS1K", "SORRY4BUGS", "RELEASE", "THANK YOU", "PIXELLEGENDS", "UPDATE2", "UPDATE3!", "THANKYOU1" }
         for _, code in ipairs(codes) do
             if not runningStates.Redeem then break end
             pcall(function()
                 ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Code"):InvokeServer(code)
             end)
-            task.wait(4)
+            task.wait(0.5)
         end
         runningStates.Redeem = false
         WindUI:Notify({ Title = "兑换完成", Content = "已尝试提交所有兑换码！", Duration = 5 })
-        -- 兑换完自动关闭UI开关
         if Toggles.Redeem then Toggles.Redeem:Set(false) end
     end)
 end
@@ -127,7 +128,7 @@ end
 -- 创建 UI 开关 (绑定到变量上)
 -- ==========================================
 Toggles.Pool1 = MainTab:Toggle({
-    Title = "卡池 1 持续抽奖", Desc = "开启后每 0.5 秒自动抽 cloverrivals",
+    Title = "卡池 1 持续抽奖", Desc = "开启后每 0.5 秒自动抽 queenshounds",
     Icon = "rbxassetid://10734968037", Default = false,
     Callback = function(state) if state then startLoop("Pool1", argsPool1) else stopLoop("Pool1") end end
 })
@@ -157,40 +158,33 @@ local ConfigFile = "AutoSave_Config.json"
 local autoRunToggle = nil
 local dataToSave = nil
 
--- 处理保存逻辑
 local function saveConfig()
     dataToSave = {
         Pool1 = Toggles.Pool1:Get(),
         Pool2 = Toggles.Pool2:Get(),
         Raid = Toggles.Raid:Get(),
-        Redeem = false, -- 强制不保存兑换码的开启状态
-        AutoRun = autoRunToggle:Get() -- 是否开机自启
+        Redeem = false,
+        AutoRun = autoRunToggle:Get()
     }
-    -- 写入执行器的本地文件
     writefile(ConfigFile, HttpService:JSONEncode(dataToSave))
     WindUI:Notify({ Title = "成功", Content = "当前状态已保存！", Duration = 3 })
 end
 
--- 处理加载逻辑
 local function loadConfig(isStartup)
     if isfile(ConfigFile) then
         local success, content = pcall(readfile, ConfigFile)
         if success and content then
             local successDecode, data = pcall(HttpService.JSONDecode, HttpService, content)
             if successDecode and data then
-                -- 恢复“启动时自动应用”开关的位置
                 if autoRunToggle and data.AutoRun ~= nil then
-                    autoRunToggle:Set(data.AutoRun, true) -- true 表示不触发 Callback 回调，静默设置
+                    autoRunToggle:Set(data.AutoRun, true)
                 end
 
-                -- 如果是游戏启动注入，且开启了自动应用，则恢复开关
                 if isStartup and data.AutoRun then
-                    -- 注意：Redeem 强制为 false，防止进游戏自动兑换
                     if data.Pool1 then Toggles.Pool1:Set(true) end
                     if data.Pool2 then Toggles.Pool2:Set(true) end
                     if data.Raid then Toggles.Raid:Set(true) end
                 elseif not isStartup then
-                    -- 如果是手动点击加载，恢复所有状态
                     if data.Pool1 then Toggles.Pool1:Set(true) else Toggles.Pool1:Set(false) end
                     if data.Pool2 then Toggles.Pool2:Set(true) else Toggles.Pool2:Set(false) end
                     if data.Raid then Toggles.Raid:Set(true) else Toggles.Raid:Set(false) end
@@ -209,7 +203,6 @@ autoRunToggle = ConfigTab:Toggle({
     Icon = "rbxassetid://10734968037",
     Default = false,
     Callback = function(state)
-        -- 每次点这个开关时，也自动记录一下
         saveConfig()
     end
 })
@@ -240,15 +233,11 @@ ConfigTab:Button({
 -- ==========================================
 -- 启动初始化
 -- ==========================================
-
--- 注入后读取配置并判断是否自动运行
 task.spawn(function()
-    task.wait(1) -- 给 UI 加载留一点时间
-    -- 1. 读取配置 (isStartup = true)
+    task.wait(1)
     loadConfig(true) 
 end)
 
--- 注入后 1.5 秒自动最小化 UI
 task.delay(1.5, function()
     pcall(function()
         Window:Minimize()
