@@ -1,5 +1,5 @@
--- 等待 WindUI 加载（兼容 WindUI 环境）
-local WindUI = _G.WindUI or (loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/raw/main/WindUI.lua"))())
+-- 正确加载 WindUI（修复 404 报错）
+local WindUI = _G.WindUI or loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
 
 -- 配置窗口
 local Window = WindUI:CreateWindow({
@@ -18,7 +18,7 @@ local Section = Tab:Section({ Title = "参数设置" })
 
 -- 核心变量
 local isRunning = false
-local intervalTime = 0.50 -- 默认间隔时间(秒)，保留两位小数
+local intervalTime = 0.50 -- 默认间隔时间(秒)
 local currentLoopThread = nil
 
 -- 执行一次目标代码的函数
