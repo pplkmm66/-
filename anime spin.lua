@@ -1,28 +1,30 @@
--- 最简自动孵化脚本 (固定 0.3s 间隔)
+-- ==========================================
+-- 最简自动孵化按钮脚本 (固定 0.3s 间隔)
+-- ==========================================
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = game:GetService("Players").LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
--- 防止重复加载旧界面
+-- 清理旧界面与旧循环（防止重复点击叠加）
 local G = getgenv and getgenv() or _G
-if G.__SimpleHatchStop then pcall(G.__SimpleHatchStop) end
+if G.__SimpleHatchStop then
+    pcall(G.__SimpleHatchStop)
+end
 
 local isRunning = false
 local loopThread = nil
 local INTERVAL = 0.3 -- 固定间隔 0.3 秒
 
--- 核心执行函数
-local function runHatch()
-    local args = {
-        "Magma",
-        3
-    }
+-- 执行孵化代码
+local function hatch()
+    local args = { "Magma", 3 }
     pcall(function()
         ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Hatch"):InvokeServer(unpack(args))
     end)
 end
 
+-- 停止循环
 local function stopLoop()
     isRunning = false
     if loopThread then
@@ -31,12 +33,13 @@ local function stopLoop()
     end
 end
 
+-- 开始循环
 local function startLoop()
     if isRunning then return end
     isRunning = true
     loopThread = task.spawn(function()
         while isRunning do
-            runHatch()
+            hatch()
             task.wait(INTERVAL)
         end
     end)
@@ -44,7 +47,7 @@ end
 
 -- 创建界面
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "SimpleHatchUI"
+ScreenGui.Name = "SimpleHatchButtonUI"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = PlayerGui
 
@@ -62,7 +65,7 @@ local Corner = Instance.new("UICorner")
 Corner.CornerRadius = UDim.new(0, 10)
 Corner.Parent = Btn
 
--- 点击切换开关
+-- 点击切换运行/停止
 Btn.MouseButton1Click:Connect(function()
     if isRunning then
         stopLoop()
@@ -75,10 +78,11 @@ Btn.MouseButton1Click:Connect(function()
     end
 end)
 
--- 拖动支持
+-- 支持按住拖动按钮
 local dragging, dragStart, startPos, dragConn
 Btn.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+    if input.UserInputType == Enum.UserInputType.MouseButton1 
+    or input.UserInputType == Enum.UserInputType.Touch then
         dragging = true
         dragStart = input.Position
         startPos = Btn.Position
@@ -92,8 +96,9 @@ Btn.InputBegan:Connect(function(input)
     end
 end)
 
-game:GetService("UserInputService").InputChanged:Connect(function(input)
-    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement 
+    or input.UserInputType == Enum.UserInputType.Touch) then
         local delta = input.Position - dragStart
         Btn.Position = UDim2.new(
             startPos.X.Scale, startPos.X.Offset + delta.X,
@@ -102,7 +107,7 @@ game:GetService("UserInputService").InputChanged:Connect(function(input)
     end
 end)
 
--- 关闭/重载时清理
+-- 供重复执行时清理
 G.__SimpleHatchStop = function()
     stopLoop()
     if ScreenGui and ScreenGui.Parent then
