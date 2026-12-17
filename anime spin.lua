@@ -1,13 +1,11 @@
 -- ==========================================
--- 自动孵化面板 (WindUI 完整修复版 + 状态记忆)
+-- 自动孵化面板 (WindUI 无记忆精简版)
 -- ==========================================
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Players = game:GetService("Players")
-local player = Players.LocalPlayer
 
--- 1. 加载 WindUI 库（使用已验证可用的 Raw 链接，带 pcall 保护）
+-- 1. 加载 WindUI 库
 local WindUI
-local success, err = pcall(function()
+local success = pcall(function()
     WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"))()
 end)
 
@@ -23,7 +21,6 @@ end
 local Window = WindUI:CreateWindow({
     Title = "自动孵化辅助",
     Author = "Auto Hatch",
-    Folder = "AutoHatchConfig",
     Size = UDim2.fromOffset(450, 320),
     Theme = "Dark",
     SideBarWidth = 140,
@@ -41,7 +38,7 @@ local Section = MainTab:Section({ Title = "孵化参数设置" })
 -- 核心状态与逻辑
 -- ==========================================
 local isRunning = false
-local intervalTime = 0.50 -- 默认间隔时间(秒)，支持两位小数
+local intervalTime = 0.50 -- 默认间隔时间(秒)
 local currentLoopThread = nil
 
 -- 执行一次 Hatch 代码
@@ -85,7 +82,7 @@ end
 -- ==========================================
 
 -- 1. 自动孵化开关
-MainTab:Toggle({
+Section:Toggle({
     Title = "开启自动孵化",
     Desc = "持续循环执行 Hatch 代码",
     Icon = "rbxassetid://10734968037",
@@ -100,7 +97,7 @@ MainTab:Toggle({
 })
 
 -- 2. 输入框：自定义间隔时间（保留两位小数）
-MainTab:Input({
+Section:Input({
     Title = "循环间隔时间 (秒)",
     Desc = "请输入大于 0 的数字，支持两位小数（例如 0.50）",
     Value = "0.50",
@@ -130,7 +127,7 @@ MainTab:Input({
 })
 
 -- 3. 手动执行一次按钮
-MainTab:Button({
+Section:Button({
     Title = "手动执行一次",
     Desc = "立即调用一次 Hatch 接口",
     Callback = function()
@@ -143,14 +140,3 @@ MainTab:Button({
         })
     end,
 })
-
--- ==========================================
--- 配置文件加载与保存机制
--- ==========================================
-pcall(function()
-    Window:LoadConfig("AutoHatch_Config")
-end)
-
-pcall(function()
-    Window:SaveConfig("AutoHatch_Config", true)
-end)
