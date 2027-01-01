@@ -20,6 +20,7 @@ local Window = WindUI:CreateWindow({
     SideBarWidth = 160,
 })
 
+-- ===== 状态 =====
 local selectedPool = "rateup"
 local selectedCount = 1
 local interval = 0.5
@@ -32,6 +33,7 @@ local isAutoQuest = false
 local achLoopRunning = false
 local questLoopRunning = false
 
+-- ===== 发包 =====
 local function doSummon()
     local args = { "summon", selectedPool, selectedCount, nil, POOLS[selectedPool] }
     local ok, err = pcall(function()
@@ -41,16 +43,12 @@ local function doSummon()
 end
 
 local function claimAchievements()
-    local ok, err = pcall(function()
-        Request:InvokeServer({ "taskClaimAll" })
-    end)
+    local ok, err = pcall(function() Request:InvokeServer({ "taskClaimAll" }) end)
     if not ok then warn("[AutoClaim] 成就领取失败: " .. tostring(err)) end
 end
 
 local function claimDailyQuests()
-    local ok, err = pcall(function()
-        Request:InvokeServer({ "questClaim", "feat", "all" })
-    end)
+    local ok, err = pcall(function() Request:InvokeServer({ "questClaim", "feat", "all" }) end)
     if not ok then warn("[AutoClaim] 每日任务领取失败: " .. tostring(err)) end
 end
 
@@ -167,19 +165,46 @@ TabClaim:Button({
 })
 
 -- ==========================================
--- Tab 3: 配置存档
+-- Tab 3: 配置存档（记录上次选的存档名）
 -- ==========================================
 local TabConfig = Window:Tab({ Title = "配置存档", Icon = "folder" })
 local ConfigManager = Window.ConfigManager
 
-local configList = ConfigManager:AllConfigs()
-local selectedConfigName = "default"
+-- 用于记录“上次选中的存档名”的小文件（放在执行器根目录）
+local LAST_CONFIG_FILE = "AutoSummon_last_config.txt"
+
+local function readLastConfigName()
+    if isfile and isfile(LAST_CONFIG_FILE) then
+        local ok, v = pcall(readfile, LAST_CONFIG_FILE)
+        if ok and type(v) == "string" then
+            v = v:gsub("%s+", "")
+            if v ~= "" then return v end
+        end
+    end
+    return nil
+end
+
+local function writeLastConfigName(name)
+    if writefile and name and name ~= "" then
+        pcall(writefile, LAST_CONFIG_FILE, name)
+    end
+end
+
+-- 读取已有配置列表
+local configList = ConfigManager:AllConfigs() or {}
+if #configList == 0 then configList = { "default" } end
+
+-- 优先使用上次记录的存档名；没有则用第一个
+local selectedConfigName = readLastConfigName() or configList[1] or "default"
 
 local ConfigDropdown = TabConfig:Dropdown({
     Title = "Config",
-    Values = (configList and #configList > 0) and configList or { "default" },
+    Values = configList,
     Value = selectedConfigName,
-    Callback = function(v) selectedConfigName = v end,
+    Callback = function(v)
+        selectedConfigName = v
+        writeLastConfigName(v) -- 切换时立刻记住
+    end,
 })
 
 local NameInput = TabConfig:Input({
@@ -187,19 +212,21 @@ local NameInput = TabConfig:Input({
     Value = selectedConfigName,
     Placeholder = "config name",
     Callback = function(v)
-        if v and v ~= "" then selectedConfigName = v end
+        if v and v ~= "" then
+            selectedConfigName = v
+            writeLastConfigName(v)
+        end
     end,
 })
 
 local function refreshConfigDropdown()
-    local list = ConfigManager:AllConfigs()
-    if not list or #list == 0 then list = { "default" } end
+    local list = ConfigManager:AllConfigs() or {}
+    if #list == 0 then list = { "default" } end
     if ConfigDropdown then
         pcall(function() ConfigDropdown:Refresh(list, true) end)
     end
 end
 
--- 保存时：创建配置并写入当前所有 Flag 的值
 TabConfig:Button({
     Title = "Save",
     Icon = "save",
@@ -209,15 +236,16 @@ TabConfig:Button({
         local ok = pcall(function()
             local cfg = ConfigManager:CreateConfig(name)
             cfg:Save()
+            cfg:SetAutoLoad(true) -- 保存时顺便设为自动加载
         end)
         if ok then
-            print("[Config] 已保存: " .. name)
+            writeLastConfigName(name) -- 记住当前保存的名字
+            print("[Config] 已保存并设为自动加载: " .. name)
             refreshConfigDropdown()
         end
     end,
 })
 
--- 加载时：读取配置并自动应用
 TabConfig:Button({
     Title = "Load",
     Icon = "folder-open",
@@ -228,25 +256,25 @@ TabConfig:Button({
             local cfg = ConfigManager:GetConfig(name) or ConfigManager:CreateConfig(name)
             cfg:Load()
         end)
-        if ok then print("[Config] 已加载: " .. name) end
+        if ok then
+            writeLastConfigName(name)
+            print("[Config] 已加载: " .. name)
+        end
     end,
 })
 
--- 删除配置
 TabConfig:Button({
     Title = "Delete",
     Icon = "trash",
     Callback = function()
         local name = selectedConfigName
         if not name or name == "" then name = "default" end
-        pcall(function()
-            ConfigManager:DeleteConfig(name)
-        end)
+        pcall(function() ConfigManager:DeleteConfig(name) end)
         refreshConfigDropdown()
     end,
 })
 
--- 自动加载开关（核心：调用 SetAutoLoad）
+-- 自动加载开关：作用于当前选中的存档
 TabConfig:Toggle({
     Title = "Autoload",
     Flag = "autoload_enabled",
@@ -256,25 +284,61 @@ TabConfig:Toggle({
             local cfg = ConfigManager:GetConfig(selectedConfigName) or ConfigManager:CreateConfig(selectedConfigName)
             cfg:SetAutoLoad(state)
         end)
+        writeLastConfigName(selectedConfigName)
     end,
 })
 
 -- ==========================================
--- 启动时：自动加载上次保存的配置
+-- 启动时：优先加载上次选中的存档名
 -- ==========================================
 task.spawn(function()
     task.wait(0.5)
-    local autoList = ConfigManager:GetAutoLoadConfigs()
-    if autoList and #autoList > 0 then
-        local name = autoList[1]
-        pcall(function()
-            local cfg = ConfigManager:GetConfig(name)
-            if cfg then cfg:Load() end
-        end)
-        print("[Config] 已自动加载: " .. tostring(name))
-        -- 加载后重新触发循环（因为 Load 会触发 Callback）
-        if isAutoSummon then startSummonLoop() end
-        if isAutoAch then startAchLoop() end
-        if isAutoQuest then startQuestLoop() end
+
+    local lastName = readLastConfigName()
+    local autoList = ConfigManager:GetAutoLoadConfigs() or {}
+
+    local targetName = nil
+
+    -- 1. 优先用上次选中的名字（如果它存在）
+    if lastName then
+        local exists = ConfigManager:GetConfig(lastName)
+        if exists then
+            targetName = lastName
+        end
     end
+
+    -- 2. 没记录或不存在，就用 AutoLoad 列表里的第一个
+    if not targetName and #autoList > 0 then
+        targetName = autoList[1]
+    end
+
+    -- 3. 还不行就用 default
+    targetName = targetName or "default"
+
+    selectedConfigName = targetName
+    writeLastConfigName(targetName)
+
+    -- 同步 UI 显示
+    if ConfigDropdown and ConfigDropdown.SetValue then
+        pcall(function() ConfigDropdown:SetValue(targetName) end)
+    end
+    if NameInput and NameInput.SetText then
+        pcall(function() NameInput:SetText(targetName) end)
+    end
+
+    -- 真正加载
+    local ok, err = pcall(function()
+        local cfg = ConfigManager:GetConfig(targetName) or ConfigManager:CreateConfig(targetName)
+        cfg:Load()
+    end)
+    if ok then
+        print("[Config] 启动自动加载完成: " .. targetName)
+    else
+        warn("[Config] 启动自动加载失败: " .. tostring(err))
+    end
+
+    -- 兜底：如果 Load 触发了回调但循环还没跑起来，手动补启动一次
+    if isAutoSummon then startSummonLoop() end
+    if isAutoAch then startAchLoop() end
+    if isAutoQuest then startQuestLoop() end
 end)
