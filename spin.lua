@@ -70,7 +70,7 @@ local function claimDailyQuests()
     end
 end
 
--- ===== 循环启动控制（支持存档自动恢复时触发） =====
+-- ===== 循环启动控制 =====
 local function startSummonLoop()
     if isAutoSummon and not summonLoopRunning then
         summonLoopRunning = true
@@ -197,28 +197,53 @@ TabClaim:Button({
 })
 
 -- ==========================================
--- Tab 3: WindUI 原生配置存档界面
+-- Tab 3: 配置存档（防报错完整版）
 -- ==========================================
 local TabConfig = Window:Tab({ Title = "配置存档", Icon = "folder" })
 
 local ConfigManager = Window.ConfigManager
-local configList = ConfigManager:GetConfigs() -- 获取已有配置名列表
 
-local selectedConfigName = (configList and configList[1]) or "default"
+-- 安全获取已有配置列表
+local function safeGetConfigs()
+    local ok, list = pcall(function()
+        if not ConfigManager then return {} end
+        if ConfigManager.GetConfigs then
+            return ConfigManager:GetConfigs()
+        elseif ConfigManager.AllConfigs then
+            return ConfigManager:AllConfigs()
+        elseif ConfigManager.List then
+            return ConfigManager:List()
+        end
+        return {}
+    end)
+    if ok and type(list) == "table" and #list > 0 then
+        return list
+    end
+    return { "default" }
+end
 
+local configList = safeGetConfigs()
+local selectedConfigName = configList[1] or "default"
+
+-- 控件变量
 local ConfigDropdown
+local NameInput
+
 ConfigDropdown = TabConfig:Dropdown({
     Title = "Config",
-    Values = configList and #configList > 0 and configList or { "default" },
+    Values = configList,
     Value = selectedConfigName,
     Callback = function(v)
         selectedConfigName = v
+        if NameInput and NameInput.SetText then
+            pcall(function() NameInput:SetText(v) end)
+        end
     end,
 })
 
-local NameInput = TabConfig:Input({
+NameInput = TabConfig:Input({
     Title = "Name",
-    Value = "",
+    Value = selectedConfigName,
     Placeholder = "config name",
     Callback = function(v)
         if v and v ~= "" then
@@ -228,12 +253,13 @@ local NameInput = TabConfig:Input({
 })
 
 local function refreshConfigDropdown()
-    local list = ConfigManager:GetConfigs()
-    if not list or #list == 0 then
-        list = { "default" }
-    end
-    if ConfigDropdown and ConfigDropdown.Refresh then
-        ConfigDropdown:Refresh(list, true)
+    local list = safeGetConfigs()
+    if ConfigDropdown then
+        if ConfigDropdown.Refresh then
+            pcall(function() ConfigDropdown:Refresh(list, true) end)
+        elseif ConfigDropdown.SetValues then
+            pcall(function() ConfigDropdown:SetValues(list) end)
+        end
     end
 end
 
@@ -243,10 +269,22 @@ TabConfig:Button({
     Callback = function()
         local name = selectedConfigName
         if not name or name == "" then name = "default" end
-        local cfg = ConfigManager:GetConfig(name) or ConfigManager:CreateConfig(name)
-        cfg:Save()
-        refreshConfigDropdown()
-        print("[Config] 已保存: " .. name)
+        local ok, err = pcall(function()
+            if ConfigManager then
+                if ConfigManager.CreateConfig then
+                    local cfg = ConfigManager:CreateConfig(name)
+                    cfg:Save()
+                elseif ConfigManager.SaveConfig then
+                    ConfigManager:SaveConfig(name)
+                end
+            end
+        end)
+        if ok then
+            print("[Config] 已保存: " .. name)
+            refreshConfigDropdown()
+        else
+            warn("[Config] 保存失败: " .. tostring(err))
+        end
     end,
 })
 
@@ -256,12 +294,20 @@ TabConfig:Button({
     Callback = function()
         local name = selectedConfigName
         if not name or name == "" then name = "default" end
-        local cfg = ConfigManager:GetConfig(name)
-        if cfg then
-            cfg:Load()
+        local ok, err = pcall(function()
+            if ConfigManager then
+                local cfg = ConfigManager.GetConfig and ConfigManager:GetConfig(name)
+                if cfg then
+                    cfg:Load()
+                elseif ConfigManager.LoadConfig then
+                    ConfigManager:LoadConfig(name)
+                end
+            end
+        end)
+        if ok then
             print("[Config] 已加载: " .. name)
         else
-            warn("[Config] 配置不存在: " .. name)
+            warn("[Config] 加载失败: " .. tostring(err))
         end
     end,
 })
@@ -272,25 +318,53 @@ TabConfig:Button({
     Callback = function()
         local name = selectedConfigName
         if not name or name == "" then name = "default" end
-        local cfg = ConfigManager:GetConfig(name)
-        if cfg then
-            cfg:Delete()
-            refreshConfigDropdown()
+        local ok, err = pcall(function()
+            if ConfigManager then
+                if ConfigManager.DeleteConfig then
+                    ConfigManager:DeleteConfig(name)
+                elseif ConfigManager.GetConfig then
+                    local cfg = ConfigManager:GetConfig(name)
+                    if cfg then cfg:Delete() end
+                end
+            end
+        end)
+        if ok then
             print("[Config] 已删除: " .. name)
+            refreshConfigDropdown()
         else
-            warn("[Config] 配置不存在: " .. name)
+            warn("[Config] 删除失败: " .. tostring(err))
         end
     end,
 })
 
--- 启动时尝试自动加载（如果之前设置过 autoload）
+-- 自动加载开关（记录到本地变量，实际由 WindUI 配置或你手动点 Load）
+local autoloadEnabled = true
+
+TabConfig:Toggle({
+    Title = "Autoload",
+    Value = true,
+    Callback = function(state)
+        autoloadEnabled = state
+        pcall(function()
+            if ConfigManager and ConfigManager.SetAutoload then
+                ConfigManager:SetAutoload(selectedConfigName, state)
+            end
+        end)
+    end,
+})
+
+-- 启动时尝试自动加载
 task.spawn(function()
     task.wait(0.5)
-    local ok, cfg = pcall(function()
-        return ConfigManager:GetConfig(selectedConfigName)
-    end)
-    if ok and cfg and cfg.AutoLoad then
-        cfg:Load()
-        print("[Config] 已自动加载默认存档")
+    if autoloadEnabled then
+        pcall(function()
+            if ConfigManager and ConfigManager.LoadConfig then
+                ConfigManager:LoadConfig(selectedConfigName)
+            elseif ConfigManager and ConfigManager.GetConfig then
+                local cfg = ConfigManager:GetConfig(selectedConfigName)
+                if cfg then cfg:Load() end
+            end
+        end)
+        print("[Config] 启动自动加载尝试完成")
     end
 end)
