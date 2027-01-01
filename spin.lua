@@ -1,14 +1,12 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Request = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Request")
 
--- ===== 卡池配置 =====
 local POOLS = {
     rateup    = "rateup:2973:fsf_gilgar,fsf_enkid,fsf_ricard::gbs_elfar:fsf_gilgar:fsf_alcid:gbs_priya:nar_pain:gbs_slay:fsf_enkid:fsf_ricard:gbs_dwarf",
     christmas = "christmas:2973:xmas_santa,xmas_krampus::gbs_elfar:fsf_gilgar:fsf_alcid:gbs_priya:nar_pain:gbs_slay:fsf_enkid:fsf_ricard:gbs_dwarf",
     standard  = "standard:1499003:bsk_gatts,hxh_gonn,jjk_mako::gbs_elfar:fsf_gilgar:fsf_alcid:gbs_priya:nar_pain:gbs_slay:fsf_enkid:fsf_ricard:gbs_dwarf",
 }
 
--- ===== 加载 WindUI =====
 local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
 
 local Window = WindUI:CreateWindow({
@@ -22,55 +20,40 @@ local Window = WindUI:CreateWindow({
     SideBarWidth = 160,
 })
 
--- ===== 状态变量 =====
 local selectedPool = "rateup"
 local selectedCount = 1
 local interval = 0.5
 local isAutoSummon = false
 local summonLoopRunning = false
 
-local CLAIM_INTERVAL = 900 -- 15分钟
+local CLAIM_INTERVAL = 900
 local isAutoAch = false
 local isAutoQuest = false
 local achLoopRunning = false
 local questLoopRunning = false
 
--- ===== 发包函数 =====
 local function doSummon()
     local args = { "summon", selectedPool, selectedCount, nil, POOLS[selectedPool] }
     local ok, err = pcall(function()
         Request:InvokeServer(unpack(args, 1, 5))
     end)
-    if not ok then
-        warn("[AutoSummon] 抽奖调用失败: " .. tostring(err))
-    end
+    if not ok then warn("[AutoSummon] 抽奖调用失败: " .. tostring(err)) end
 end
 
 local function claimAchievements()
-    local args = { "taskClaimAll" }
     local ok, err = pcall(function()
-        Request:InvokeServer(unpack(args))
+        Request:InvokeServer({ "taskClaimAll" })
     end)
-    if not ok then
-        warn("[AutoClaim] 成就领取失败: " .. tostring(err))
-    else
-        print("[AutoClaim] 已执行一次成就领取")
-    end
+    if not ok then warn("[AutoClaim] 成就领取失败: " .. tostring(err)) end
 end
 
 local function claimDailyQuests()
-    local args = { "questClaim", "feat", "all" }
     local ok, err = pcall(function()
-        Request:InvokeServer(unpack(args))
+        Request:InvokeServer({ "questClaim", "feat", "all" })
     end)
-    if not ok then
-        warn("[AutoClaim] 每日任务领取失败: " .. tostring(err))
-    else
-        print("[AutoClaim] 已执行一次每日任务领取")
-    end
+    if not ok then warn("[AutoClaim] 每日任务领取失败: " .. tostring(err)) end
 end
 
--- ===== 循环启动控制 =====
 local function startSummonLoop()
     if isAutoSummon and not summonLoopRunning then
         summonLoopRunning = true
@@ -120,9 +103,7 @@ TabSummon:Dropdown({
     Flag = "summon_pool",
     Values = { "rateup", "christmas", "standard" },
     Value = "rateup",
-    Callback = function(v)
-        selectedPool = v
-    end,
+    Callback = function(v) selectedPool = v end,
 })
 
 TabSummon:Dropdown({
@@ -130,9 +111,7 @@ TabSummon:Dropdown({
     Flag = "summon_count",
     Values = { "1", "10", "100" },
     Value = "1",
-    Callback = function(v)
-        selectedCount = tonumber(v) or 1
-    end,
+    Callback = function(v) selectedCount = tonumber(v) or 1 end,
 })
 
 TabSummon:Slider({
@@ -140,9 +119,7 @@ TabSummon:Slider({
     Flag = "summon_interval",
     Value = { Min = 0.1, Max = 2.0, Default = 0.5 },
     Step = 0.1,
-    Callback = function(v)
-        interval = tonumber(v) or 0.5
-    end,
+    Callback = function(v) interval = tonumber(v) or 0.5 end,
 })
 
 TabSummon:Toggle({
@@ -151,9 +128,7 @@ TabSummon:Toggle({
     Value = false,
     Callback = function(state)
         isAutoSummon = state
-        if state then
-            startSummonLoop()
-        end
+        if state then startSummonLoop() end
     end,
 })
 
@@ -168,9 +143,7 @@ TabClaim:Toggle({
     Value = false,
     Callback = function(state)
         isAutoAch = state
-        if state then
-            startAchLoop()
-        end
+        if state then startAchLoop() end
     end,
 })
 
@@ -180,9 +153,7 @@ TabClaim:Toggle({
     Value = false,
     Callback = function(state)
         isAutoQuest = state
-        if state then
-            startQuestLoop()
-        end
+        if state then startQuestLoop() end
     end,
 })
 
@@ -192,179 +163,118 @@ TabClaim:Button({
         claimAchievements()
         task.wait(0.2)
         claimDailyQuests()
-        print("[AutoClaim] 手动测试已触发")
     end,
 })
 
 -- ==========================================
--- Tab 3: 配置存档（防报错完整版）
+-- Tab 3: 配置存档
 -- ==========================================
 local TabConfig = Window:Tab({ Title = "配置存档", Icon = "folder" })
-
 local ConfigManager = Window.ConfigManager
 
--- 安全获取已有配置列表
-local function safeGetConfigs()
-    local ok, list = pcall(function()
-        if not ConfigManager then return {} end
-        if ConfigManager.GetConfigs then
-            return ConfigManager:GetConfigs()
-        elseif ConfigManager.AllConfigs then
-            return ConfigManager:AllConfigs()
-        elseif ConfigManager.List then
-            return ConfigManager:List()
-        end
-        return {}
-    end)
-    if ok and type(list) == "table" and #list > 0 then
-        return list
-    end
-    return { "default" }
-end
+local configList = ConfigManager:AllConfigs()
+local selectedConfigName = "default"
 
-local configList = safeGetConfigs()
-local selectedConfigName = configList[1] or "default"
-
--- 控件变量
-local ConfigDropdown
-local NameInput
-
-ConfigDropdown = TabConfig:Dropdown({
+local ConfigDropdown = TabConfig:Dropdown({
     Title = "Config",
-    Values = configList,
+    Values = (configList and #configList > 0) and configList or { "default" },
     Value = selectedConfigName,
-    Callback = function(v)
-        selectedConfigName = v
-        if NameInput and NameInput.SetText then
-            pcall(function() NameInput:SetText(v) end)
-        end
-    end,
+    Callback = function(v) selectedConfigName = v end,
 })
 
-NameInput = TabConfig:Input({
+local NameInput = TabConfig:Input({
     Title = "Name",
     Value = selectedConfigName,
     Placeholder = "config name",
     Callback = function(v)
-        if v and v ~= "" then
-            selectedConfigName = v
-        end
+        if v and v ~= "" then selectedConfigName = v end
     end,
 })
 
 local function refreshConfigDropdown()
-    local list = safeGetConfigs()
+    local list = ConfigManager:AllConfigs()
+    if not list or #list == 0 then list = { "default" } end
     if ConfigDropdown then
-        if ConfigDropdown.Refresh then
-            pcall(function() ConfigDropdown:Refresh(list, true) end)
-        elseif ConfigDropdown.SetValues then
-            pcall(function() ConfigDropdown:SetValues(list) end)
-        end
+        pcall(function() ConfigDropdown:Refresh(list, true) end)
     end
 end
 
+-- 保存时：创建配置并写入当前所有 Flag 的值
 TabConfig:Button({
     Title = "Save",
     Icon = "save",
     Callback = function()
         local name = selectedConfigName
         if not name or name == "" then name = "default" end
-        local ok, err = pcall(function()
-            if ConfigManager then
-                if ConfigManager.CreateConfig then
-                    local cfg = ConfigManager:CreateConfig(name)
-                    cfg:Save()
-                elseif ConfigManager.SaveConfig then
-                    ConfigManager:SaveConfig(name)
-                end
-            end
+        local ok = pcall(function()
+            local cfg = ConfigManager:CreateConfig(name)
+            cfg:Save()
         end)
         if ok then
             print("[Config] 已保存: " .. name)
             refreshConfigDropdown()
-        else
-            warn("[Config] 保存失败: " .. tostring(err))
         end
     end,
 })
 
+-- 加载时：读取配置并自动应用
 TabConfig:Button({
     Title = "Load",
     Icon = "folder-open",
     Callback = function()
         local name = selectedConfigName
         if not name or name == "" then name = "default" end
-        local ok, err = pcall(function()
-            if ConfigManager then
-                local cfg = ConfigManager.GetConfig and ConfigManager:GetConfig(name)
-                if cfg then
-                    cfg:Load()
-                elseif ConfigManager.LoadConfig then
-                    ConfigManager:LoadConfig(name)
-                end
-            end
+        local ok = pcall(function()
+            local cfg = ConfigManager:GetConfig(name) or ConfigManager:CreateConfig(name)
+            cfg:Load()
         end)
-        if ok then
-            print("[Config] 已加载: " .. name)
-        else
-            warn("[Config] 加载失败: " .. tostring(err))
-        end
+        if ok then print("[Config] 已加载: " .. name) end
     end,
 })
 
+-- 删除配置
 TabConfig:Button({
     Title = "Delete",
     Icon = "trash",
     Callback = function()
         local name = selectedConfigName
         if not name or name == "" then name = "default" end
-        local ok, err = pcall(function()
-            if ConfigManager then
-                if ConfigManager.DeleteConfig then
-                    ConfigManager:DeleteConfig(name)
-                elseif ConfigManager.GetConfig then
-                    local cfg = ConfigManager:GetConfig(name)
-                    if cfg then cfg:Delete() end
-                end
-            end
+        pcall(function()
+            ConfigManager:DeleteConfig(name)
         end)
-        if ok then
-            print("[Config] 已删除: " .. name)
-            refreshConfigDropdown()
-        else
-            warn("[Config] 删除失败: " .. tostring(err))
-        end
+        refreshConfigDropdown()
     end,
 })
 
--- 自动加载开关（记录到本地变量，实际由 WindUI 配置或你手动点 Load）
-local autoloadEnabled = true
-
+-- 自动加载开关（核心：调用 SetAutoLoad）
 TabConfig:Toggle({
     Title = "Autoload",
+    Flag = "autoload_enabled",
     Value = true,
     Callback = function(state)
-        autoloadEnabled = state
         pcall(function()
-            if ConfigManager and ConfigManager.SetAutoload then
-                ConfigManager:SetAutoload(selectedConfigName, state)
-            end
+            local cfg = ConfigManager:GetConfig(selectedConfigName) or ConfigManager:CreateConfig(selectedConfigName)
+            cfg:SetAutoLoad(state)
         end)
     end,
 })
 
--- 启动时尝试自动加载
+-- ==========================================
+-- 启动时：自动加载上次保存的配置
+-- ==========================================
 task.spawn(function()
     task.wait(0.5)
-    if autoloadEnabled then
+    local autoList = ConfigManager:GetAutoLoadConfigs()
+    if autoList and #autoList > 0 then
+        local name = autoList[1]
         pcall(function()
-            if ConfigManager and ConfigManager.LoadConfig then
-                ConfigManager:LoadConfig(selectedConfigName)
-            elseif ConfigManager and ConfigManager.GetConfig then
-                local cfg = ConfigManager:GetConfig(selectedConfigName)
-                if cfg then cfg:Load() end
-            end
+            local cfg = ConfigManager:GetConfig(name)
+            if cfg then cfg:Load() end
         end)
-        print("[Config] 启动自动加载尝试完成")
+        print("[Config] 已自动加载: " .. tostring(name))
+        -- 加载后重新触发循环（因为 Load 会触发 Callback）
+        if isAutoSummon then startSummonLoop() end
+        if isAutoAch then startAchLoop() end
+        if isAutoQuest then startQuestLoop() end
     end
 end)
