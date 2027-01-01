@@ -43,8 +43,10 @@ local function doSummon()
     end
 end
 
+-- 注意：需要给控件加 Flag，WindUI 配置系统才能自动保存/读取它们
 TabSummon:Dropdown({
     Title = "选择卡池",
+    Flag = "summon_pool",
     Values = { "rateup", "christmas", "standard" },
     Value = "rateup",
     Callback = function(v) selectedPool = v end,
@@ -52,6 +54,7 @@ TabSummon:Dropdown({
 
 TabSummon:Dropdown({
     Title = "单次抽数",
+    Flag = "summon_count",
     Values = { "1", "10", "100" },
     Value = "1",
     Callback = function(v) selectedCount = tonumber(v) or 1 end,
@@ -59,6 +62,7 @@ TabSummon:Dropdown({
 
 TabSummon:Slider({
     Title = "抽奖间隔 (秒)",
+    Flag = "summon_interval",
     Value = { Min = 0.1, Max = 2.0, Default = 0.5 },
     Step = 0.1,
     Callback = function(v) interval = tonumber(v) or 0.5 end,
@@ -66,6 +70,7 @@ TabSummon:Slider({
 
 TabSummon:Toggle({
     Title = "开启自动抽奖",
+    Flag = "auto_summon",
     Value = false,
     Callback = function(state)
         isAutoSummon = state
@@ -88,11 +93,10 @@ TabSummon:Toggle({
 -- ==========================================
 local TabClaim = Window:Tab({ Title = "自动领取", Icon = "gift" })
 
-local CLAIM_INTERVAL = 900 -- 默认15分钟 (15 * 60 = 900秒)
+local CLAIM_INTERVAL = 900
 local isAutoAch = false
 local isAutoQuest = false
 
--- 单次成就领取
 local function claimAchievements()
     local args = { "taskClaimAll" }
     local ok, err = pcall(function()
@@ -105,7 +109,6 @@ local function claimAchievements()
     end
 end
 
--- 单次每日任务领取
 local function claimDailyQuests()
     local args = { "questClaim", "feat", "all" }
     local ok, err = pcall(function()
@@ -118,15 +121,14 @@ local function claimDailyQuests()
     end
 end
 
--- 1. 成就自动领取
 TabClaim:Toggle({
     Title = "自动领取成就 (每15分钟)",
+    Flag = "auto_ach",
     Value = false,
     Callback = function(state)
         isAutoAch = state
         if state then
             task.spawn(function()
-                -- 开启时先立刻领一次，然后每隔15分钟领一次
                 while isAutoAch do
                     claimAchievements()
                     task.wait(CLAIM_INTERVAL)
@@ -136,15 +138,14 @@ TabClaim:Toggle({
     end,
 })
 
--- 2. 每日任务自动领取
 TabClaim:Toggle({
     Title = "自动领取每日任务 (每15分钟)",
+    Flag = "auto_quest",
     Value = false,
     Callback = function(state)
         isAutoQuest = state
         if state then
             task.spawn(function()
-                -- 开启时先立刻领一次，然后每隔15分钟领一次
                 while isAutoQuest do
                     claimDailyQuests()
                     task.wait(CLAIM_INTERVAL)
@@ -154,7 +155,6 @@ TabClaim:Toggle({
     end,
 })
 
--- 附加：手动测试按钮（方便不用等15分钟验证）
 TabClaim:Button({
     Title = "手动立即测试领取一次",
     Callback = function()
@@ -164,3 +164,19 @@ TabClaim:Button({
         print("[AutoClaim] 手动测试已触发")
     end,
 })
+
+-- ==========================================
+-- 配置存档系统 (类似你的截图)
+-- ==========================================
+local ConfigManager = Window:CreateConfigSystem({
+    Folder = "AutoSummonConfigs", -- 存档文件保存的子文件夹名
+    Autoload = true,              -- 是否默认开启自动加载
+    OnAutoload = function(name)
+        print("[Config] 已自动加载配置: " .. tostring(name))
+    end,
+})
+
+local TabConfig = Window:Tab({ Title = "配置存档", Icon = "folder" })
+
+-- 打开配置面板（WindUI 原生界面，包含 Config/Name/Save/Load/Delete/Autoload）
+ConfigManager:CreatePanel(TabConfig)
