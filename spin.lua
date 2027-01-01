@@ -1,76 +1,166 @@
--- 服务引用
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Request = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Request")
 
--- 等待远程事件（沿用你原来的路径）
-local Remotes = ReplicatedStorage:WaitForChild("Remotes")
-local LuckyWheel = Remotes:WaitForChild("LuckyWheel")
+-- ===== 卡池配置 =====
+local POOLS = {
+    rateup    = "rateup:2973:fsf_gilgar,fsf_enkid,fsf_ricard::gbs_elfar:fsf_gilgar:fsf_alcid:gbs_priya:nar_pain:gbs_slay:fsf_enkid:fsf_ricard:gbs_dwarf",
+    christmas = "christmas:2973:xmas_santa,xmas_krampus::gbs_elfar:fsf_gilgar:fsf_alcid:gbs_priya:nar_pain:gbs_slay:fsf_enkid:fsf_ricard:gbs_dwarf",
+    standard  = "standard:1499003:bsk_gatts,hxh_gonn,jjk_mako::gbs_elfar:fsf_gilgar:fsf_alcid:gbs_priya:nar_pain:gbs_slay:fsf_enkid:fsf_ricard:gbs_dwarf",
+}
 
--- 创建屏幕 GUI
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "AutoSpinGui"
-screenGui.ResetOnSpawn = false
-screenGui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+-- 加载 WindUI
+local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
 
--- 创建右上角开关按钮
-local toggleBtn = Instance.new("TextButton")
-toggleBtn.Name = "ToggleButton"
-toggleBtn.Size = UDim2.new(0, 120, 0, 40)
-toggleBtn.Position = UDim2.new(1, -130, 0, 10) -- 右上角，留出边距
-toggleBtn.AnchorPoint = Vector2.new(0, 0)
-toggleBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50) -- 默认红色（关闭状态）
-toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-toggleBtn.Font = Enum.Font.SourceSansBold
-toggleBtn.TextSize = 18
-toggleBtn.Text = "自动抽奖：关"
-toggleBtn.Parent = screenGui
+local Window = WindUI:CreateWindow({
+    Title = "自动抽奖与领取",
+    Icon = "dice",
+    Author = "Auto Summon",
+    Folder = "AutoSummon",
+    Size = UDim2.fromOffset(480, 440),
+    Transparent = true,
+    Theme = "Dark",
+    SideBarWidth = 160,
+})
 
--- 状态变量
-local isSpinning = false
-local spinCooldown = 0.5 -- 每次抽取的间隔秒数，可按需调整
+-- ==========================================
+-- Tab 1: 自动抽奖
+-- ==========================================
+local TabSummon = Window:Tab({ Title = "抽奖设置", Icon = "dice" })
 
--- 抽奖函数（包装你原来的调用）
-local function doSpin()
-    local args = { "spin" }
-    -- 使用 pcall 防止远程调用出错导致循环中断
-    local success, err = pcall(function()
-        LuckyWheel:InvokeServer(unpack(args))
+local selectedPool = "rateup"
+local selectedCount = 1
+local interval = 0.5
+local isAutoSummon = false
+local summonLoopRunning = false
+
+local function doSummon()
+    local args = { "summon", selectedPool, selectedCount, nil, POOLS[selectedPool] }
+    local ok, err = pcall(function()
+        Request:InvokeServer(unpack(args, 1, 5))
     end)
-    if not success then
-        warn("抽奖调用失败: " .. tostring(err))
+    if not ok then
+        warn("[AutoSummon] 抽奖调用失败: " .. tostring(err))
     end
 end
 
--- 持续抽奖的循环（在独立协程中运行）
-local function startAutoSpin()
-    -- 如果已经有循环在跑，直接返回
-    if isSpinning then return end
-    isSpinning = true
+TabSummon:Dropdown({
+    Title = "选择卡池",
+    Values = { "rateup", "christmas", "standard" },
+    Value = "rateup",
+    Callback = function(v) selectedPool = v end,
+})
 
-    -- 更新按钮外观
-    toggleBtn.Text = "自动抽奖：开"
-    toggleBtn.BackgroundColor3 = Color3.fromRGB(50, 180, 50) -- 绿色
+TabSummon:Dropdown({
+    Title = "单次抽数",
+    Values = { "1", "10", "100" },
+    Value = "1",
+    Callback = function(v) selectedCount = tonumber(v) or 1 end,
+})
 
-    -- 启动后台任务
-    task.spawn(function()
-        while isSpinning do
-            doSpin()
-            task.wait(spinCooldown)
+TabSummon:Slider({
+    Title = "抽奖间隔 (秒)",
+    Value = { Min = 0.1, Max = 2.0, Default = 0.5 },
+    Step = 0.1,
+    Callback = function(v) interval = tonumber(v) or 0.5 end,
+})
+
+TabSummon:Toggle({
+    Title = "开启自动抽奖",
+    Value = false,
+    Callback = function(state)
+        isAutoSummon = state
+        if state then
+            if summonLoopRunning then return end
+            summonLoopRunning = true
+            task.spawn(function()
+                while isAutoSummon do
+                    doSummon()
+                    task.wait(interval)
+                end
+                summonLoopRunning = false
+            end)
         end
+    end,
+})
+
+-- ==========================================
+-- Tab 2: 自动领取
+-- ==========================================
+local TabClaim = Window:Tab({ Title = "自动领取", Icon = "gift" })
+
+local CLAIM_INTERVAL = 900 -- 默认15分钟 (15 * 60 = 900秒)
+local isAutoAch = false
+local isAutoQuest = false
+
+-- 单次成就领取
+local function claimAchievements()
+    local args = { "taskClaimAll" }
+    local ok, err = pcall(function()
+        Request:InvokeServer(unpack(args))
     end)
-end
-
-local function stopAutoSpin()
-    isSpinning = false
-    toggleBtn.Text = "自动抽奖：关"
-    toggleBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
-end
-
--- 按钮点击切换
-toggleBtn.MouseButton1Click:Connect(function()
-    if isSpinning then
-        stopAutoSpin()
+    if not ok then
+        warn("[AutoClaim] 成就领取失败: " .. tostring(err))
     else
-        startAutoSpin()
+        print("[AutoClaim] 已执行一次成就领取")
     end
-end)
+end
+
+-- 单次每日任务领取
+local function claimDailyQuests()
+    local args = { "questClaim", "feat", "all" }
+    local ok, err = pcall(function()
+        Request:InvokeServer(unpack(args))
+    end)
+    if not ok then
+        warn("[AutoClaim] 每日任务领取失败: " .. tostring(err))
+    else
+        print("[AutoClaim] 已执行一次每日任务领取")
+    end
+end
+
+-- 1. 成就自动领取
+TabClaim:Toggle({
+    Title = "自动领取成就 (每15分钟)",
+    Value = false,
+    Callback = function(state)
+        isAutoAch = state
+        if state then
+            task.spawn(function()
+                -- 开启时先立刻领一次，然后每隔15分钟领一次
+                while isAutoAch do
+                    claimAchievements()
+                    task.wait(CLAIM_INTERVAL)
+                end
+            end)
+        end
+    end,
+})
+
+-- 2. 每日任务自动领取
+TabClaim:Toggle({
+    Title = "自动领取每日任务 (每15分钟)",
+    Value = false,
+    Callback = function(state)
+        isAutoQuest = state
+        if state then
+            task.spawn(function()
+                -- 开启时先立刻领一次，然后每隔15分钟领一次
+                while isAutoQuest do
+                    claimDailyQuests()
+                    task.wait(CLAIM_INTERVAL)
+                end
+            end)
+        end
+    end,
+})
+
+-- 附加：手动测试按钮（方便不用等15分钟验证）
+TabClaim:Button({
+    Title = "手动立即测试领取一次",
+    Callback = function()
+        claimAchievements()
+        task.wait(0.2)
+        claimDailyQuests()
+        print("[AutoClaim] 手动测试已触发")
+    end,
+})
